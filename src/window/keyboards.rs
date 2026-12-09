@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Weak;
@@ -29,7 +33,10 @@ pub(crate) fn connect(
             };
 
             let event = key_event(controller, &window, keyval, keycode, ElementState::Pressed);
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
             queue_modifiers_event(&shared, &window, keyval, ElementState::Pressed, modifiers);
             gtk4::glib::Propagation::Proceed
         });
@@ -44,7 +51,10 @@ pub(crate) fn connect(
             };
 
             let event = key_event(controller, &window, keyval, keycode, ElementState::Released);
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
             queue_modifiers_event(&shared, &window, keyval, ElementState::Released, modifiers);
         });
     }
@@ -123,7 +133,10 @@ fn queue_modifiers_event(
 
     if changed {
         let event = WindowEvent::ModifiersChanged(Modifiers::from(modifiers));
-        shared.borrow_mut().events_sink.push_window_event(event, window.id());
+        shared
+            .borrow_mut()
+            .events_sink
+            .push_window_event(event, window.id());
     }
 }
 
@@ -134,7 +147,7 @@ fn key_event(
     keycode: u32,
     state: ElementState,
 ) -> WindowEvent {
-    let physical_key = winit_common::xkb::raw_keycode_to_physicalkey(keycode);
+    let physical_key = winit_common::xkb::scancode_to_physicalkey(keycode.saturating_sub(8));
     let repeatable = key_repeats(controller, physical_key, keyval);
     let repeat = update_repeat_state(window, physical_key, state, repeatable);
     let logical = logical_key(keyval);
@@ -279,7 +292,9 @@ fn key_text(keyval: gtk4::gdk::Key, state: ElementState) -> Option<SmolStr> {
         return None;
     }
 
-    keyval.to_unicode().map(|ch| SmolStr::new(ch.encode_utf8(&mut [0; 4])))
+    keyval
+        .to_unicode()
+        .map(|ch| SmolStr::new(ch.encode_utf8(&mut [0; 4])))
 }
 
 pub(crate) fn gdk_mods_to_winit_mods(modifiers: gtk4::gdk::ModifierType) -> ModifiersState {

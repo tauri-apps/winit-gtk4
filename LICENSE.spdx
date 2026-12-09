@@ -1,0 +1,29 @@
+SPDXVersion: SPDX-2.3
+DataLicense: CC0-1.0
+SPDXID: SPDXRef-DOCUMENT
+DocumentName: winit-gtk4
+DocumentNamespace: https://github.com/tauri-apps/winit-gtk4/spdx/licensing-2026-12-10
+Creator: Organization: The Tauri Programme within The Commons Conservancy
+Created: 2026-12-10T00:00:00Z
+
+PackageName: winit-gtk4
+SPDXID: SPDXRef-Package
+PackageDownloadLocation: https://github.com/tauri-apps/winit-gtk4
+PackageHomePage: https://github.com/tauri-apps/winit-gtk4
+FilesAnalyzed: false
+PackageLicenseDeclared: MIT OR Apache-2.0
+PackageCopyrightText: <text>
+Copyright 2026 Tauri Programme within The Commons Conservancy.
+Code inherited from rust-windowing/winit retains its original attribution.
+</text>
+PackageSummary: A GTK4 external backend for winit.
+PackageComment: <text>
+Original contributions are available under either MIT or Apache-2.0.
+Code inherited or adapted from rust-windowing/winit remains subject to
+Apache-2.0, including the keysym tables in src/keysym.rs and the X11
+frame-extents heuristics in src/x11/geometry.rs. Their Apache-2.0 license
+and attribution must be retained when redistributing those portions.
+See LICENSE-MIT and LICENSE-APACHE for the license texts.
+</text>
+
+Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package

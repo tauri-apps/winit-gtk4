@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::vec::Drain;
 
 use dpi::PhysicalSize;
@@ -14,9 +18,12 @@ pub(crate) struct CommandSink {
 
 #[derive(Debug)]
 pub(crate) enum Command {
-    Window { window_id: WindowId, command: WindowCommand },
-    // Used by `Window::drop`, where the weak window registry may no longer upgrade.
-    CloseWindow(gtk4::ApplicationWindow),
+    Window {
+        window_id: WindowId,
+        command: WindowCommand,
+    },
+    // Created on the GTK thread, queued by Window::drop, and upgraded only on the GTK thread.
+    CloseWindow(gtk4::glib::SendWeakRef<gtk4::ApplicationWindow>),
 }
 
 impl CommandSink {
@@ -31,7 +38,10 @@ impl CommandSink {
     }
 
     #[inline]
-    pub(crate) fn push_close_window(&mut self, window: gtk4::ApplicationWindow) {
+    pub(crate) fn push_close_window(
+        &mut self,
+        window: gtk4::glib::SendWeakRef<gtk4::ApplicationWindow>,
+    ) {
         self.commands.push(Command::CloseWindow(window));
     }
 
@@ -74,7 +84,11 @@ impl EventSink {
         surface_size: PhysicalSize<u32>,
         window_id: WindowId,
     ) {
-        self.events.push(Event::ScaleFactorChanged { window_id, scale_factor, surface_size });
+        self.events.push(Event::ScaleFactorChanged {
+            window_id,
+            scale_factor,
+            surface_size,
+        });
     }
 
     #[inline]

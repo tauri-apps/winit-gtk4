@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::cell::RefCell;
 use std::fmt;
 use std::ops::Deref;
@@ -62,6 +66,7 @@ pub struct UnownedWindow {
     window_id: WindowId,
 
     pub(crate) gtk_window: gtk4::ApplicationWindow,
+    close_window: gtk4::glib::SendWeakRef<gtk4::ApplicationWindow>,
     xwindow: Mutex<Option<crate::x11::GtkXWindow>>,
     wayland: Mutex<Option<crate::wayland::GtkWaylandWindow>>,
     pointer_device: Mutex<Option<gtk4::gdk::Device>>,
@@ -153,7 +158,9 @@ impl WindowRequests {
 
 impl fmt::Debug for UnownedWindow {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("UnownedWindow").field("window_id", &self.window_id).finish()
+        f.debug_struct("UnownedWindow")
+            .field("window_id", &self.window_id)
+            .finish()
     }
 }
 
@@ -195,15 +202,18 @@ impl UnownedWindow {
         // synchronously realize the widget and re-enter callbacks that mutate it.
         let app = event_loop.shared.borrow().app.clone();
 
-        let scale_factor = guessed_monitor().map(|monitor| monitor.scale()).unwrap_or(1.0);
+        let scale_factor = guessed_monitor()
+            .map(|monitor| monitor.scale())
+            .unwrap_or(1.0);
 
         let surface_size = attributes
             .surface_size
             .map(|size| size.to_logical::<u32>(scale_factor))
             .unwrap_or_else(|| LogicalSize::new(800, 600));
 
-        let position =
-            attributes.position.map(|position| position.to_physical::<i32>(scale_factor));
+        let position = attributes
+            .position
+            .map(|position| position.to_physical::<i32>(scale_factor));
 
         let surface_attributes = InitialSurfaceAttributes {
             position,
@@ -301,6 +311,7 @@ impl UnownedWindow {
             context: event_loop.context.clone(),
             commands,
             requests,
+            close_window: gtk_window.downgrade().into(),
             gtk_window,
             display_handle: event_loop.display_handle,
             window_handle: Mutex::new(None),
@@ -311,7 +322,11 @@ impl UnownedWindow {
             state,
         });
 
-        event_loop.shared.borrow_mut().windows.insert(window.id(), Arc::downgrade(&window));
+        event_loop
+            .shared
+            .borrow_mut()
+            .windows
+            .insert(window.id(), Arc::downgrade(&window));
 
         Self::connect_events(
             event_loop,
@@ -426,7 +441,10 @@ impl UnownedWindow {
                 return gtk4::glib::Propagation::Proceed;
             };
 
-            window.requests.close_requested.store(true, Ordering::Relaxed);
+            window
+                .requests
+                .close_requested
+                .store(true, Ordering::Relaxed);
             context.wakeup();
 
             gtk4::glib::Propagation::Stop
@@ -442,7 +460,9 @@ impl UnownedWindow {
         gtk_window.connect_destroy(move |_| {
             let mut shared = shared.borrow_mut();
             shared.windows.remove(&window_id);
-            shared.events_sink.push_window_event(WindowEvent::Destroyed, window_id);
+            shared
+                .events_sink
+                .push_window_event(WindowEvent::Destroyed, window_id);
         });
     }
 
@@ -570,7 +590,9 @@ impl UnownedWindow {
             let wayland = crate::wayland::GtkWaylandWindow::from_surface(&surface);
 
             if let Some(xwindow) = &xwindow {
-                let parent = surface_attributes.parent_window.and_then(crate::x11::parent_window);
+                let parent = surface_attributes
+                    .parent_window
+                    .and_then(crate::x11::parent_window);
                 if let Some(parent) = parent {
                     xwindow.set_parent(parent, surface_attributes.position.unwrap_or_default());
                 }
@@ -646,7 +668,9 @@ impl UnownedWindow {
             };
 
             let mut shared = shared.borrow_mut();
-            shared.events_sink.push_scale_factor_changed(scale_factor, surface_size, window.id());
+            shared
+                .events_sink
+                .push_scale_factor_changed(scale_factor, surface_size, window.id());
         });
     }
 
@@ -656,7 +680,9 @@ impl UnownedWindow {
         };
 
         if let Some(window) = window.upgrade() {
-            let is_minimized = toplevel.state().contains(gtk4::gdk::ToplevelState::MINIMIZED);
+            let is_minimized = toplevel
+                .state()
+                .contains(gtk4::gdk::ToplevelState::MINIMIZED);
             window.state.lock().unwrap().minimized = is_minimized;
         }
 
@@ -665,7 +691,9 @@ impl UnownedWindow {
                 return;
             };
 
-            let is_minimized = toplevel.state().contains(gtk4::gdk::ToplevelState::MINIMIZED);
+            let is_minimized = toplevel
+                .state()
+                .contains(gtk4::gdk::ToplevelState::MINIMIZED);
             window.state.lock().unwrap().minimized = is_minimized;
         });
     }
@@ -799,7 +827,9 @@ impl UnownedWindow {
 
             if changed {
                 let mut shared = shared.borrow_mut();
-                shared.events_sink.push_window_event(WindowEvent::ThemeChanged(theme), window.id());
+                shared
+                    .events_sink
+                    .push_window_event(WindowEvent::ThemeChanged(theme), window.id());
             }
         });
     }
@@ -827,7 +857,7 @@ impl UnownedWindow {
                 } else {
                     self.gtk_window.fullscreen();
                 }
-            },
+            }
             Some(Fullscreen::Borderless(None)) => self.gtk_window.fullscreen(),
             Some(_) => self.gtk_window.fullscreen(),
             None => self.gtk_window.unfullscreen(),
@@ -838,7 +868,8 @@ impl UnownedWindow {
         if transparent {
             self.gtk_window.add_css_class(TRANSPARENT_WINDOW_CSS_CLASS);
         } else {
-            self.gtk_window.remove_css_class(TRANSPARENT_WINDOW_CSS_CLASS);
+            self.gtk_window
+                .remove_css_class(TRANSPARENT_WINDOW_CSS_CLASS);
         }
     }
 
@@ -937,10 +968,10 @@ impl UnownedWindow {
         let drag = gtk4::gdk::Drag::begin(&surface, &device, content, actions, press.x, press.y)
             .ok_or_else(|| NotSupportedError::new("GDK could not initiate drag"))?;
 
-        if let Some(icon) = icon {
-            if let Some(texture) = icon.icon.texture() {
-                gtk4::DragIcon::set_from_paintable(&drag, &texture, -icon.offset_x, -icon.offset_y);
-            }
+        if let Some(icon) = icon
+            && let Some(texture) = icon.icon.texture()
+        {
+            gtk4::DragIcon::set_from_paintable(&drag, &texture, -icon.offset_x, -icon.offset_y);
         }
 
         Ok(drag)
@@ -994,7 +1025,14 @@ impl UnownedWindow {
 
         let edge = resize_direction_to_gdk_edge(direction);
 
-        toplevel.begin_resize(edge, Some(&device), press.button, press.x, press.y, press.timestamp);
+        toplevel.begin_resize(
+            edge,
+            Some(&device),
+            press.button,
+            press.x,
+            press.y,
+            press.timestamp,
+        );
         Ok(())
     }
 
@@ -1016,17 +1054,26 @@ impl UnownedWindow {
     }
 
     fn inner_position(&self) -> Option<PhysicalPosition<i32>> {
-        self.xwindow().as_ref().and_then(|xwindow| xwindow.inner_position())
+        self.xwindow()
+            .as_ref()
+            .and_then(|xwindow| xwindow.inner_position())
     }
 
     fn outer_position(&self) -> Option<PhysicalPosition<i32>> {
         let inner_position = self.inner_position()?;
         let frame_extents = self.frame_extents()?;
-        Some(frame_extents.inner_pos_to_outer(inner_position.x, inner_position.y).into())
+        Some(
+            frame_extents
+                .inner_pos_to_outer(inner_position.x, inner_position.y)
+                .into(),
+        )
     }
 
     fn update_cached_frame_extents(&self) -> Option<crate::x11::FrameExtentsHeuristic> {
-        let frame_extents = self.xwindow().as_ref().map(|xwindow| xwindow.frame_extents())?;
+        let frame_extents = self
+            .xwindow()
+            .as_ref()
+            .map(|xwindow| xwindow.frame_extents())?;
         self.state.lock().unwrap().frame_extents = Some(frame_extents.clone());
         Some(frame_extents)
     }
@@ -1062,14 +1109,20 @@ impl UnownedWindow {
 
 impl Window {
     fn queue_command(&self, command: WindowCommand) {
-        self.commands.lock().unwrap().push_window_command(self.window_id, command);
+        self.commands
+            .lock()
+            .unwrap()
+            .push_window_command(self.window_id, command);
         self.context.wakeup();
     }
 }
 
 impl Drop for Window {
     fn drop(&mut self) {
-        self.commands.lock().unwrap().push_close_window(self.gtk_window.clone());
+        self.commands
+            .lock()
+            .unwrap()
+            .push_close_window(self.close_window.clone());
         self.context.wakeup();
     }
 }
@@ -1133,7 +1186,10 @@ impl CoreWindow for Window {
 
     fn set_outer_position(&self, position: Position) {
         let scale_factor = self.state.lock().unwrap().scale_factor;
-        self.queue_command(WindowCommand::SetOuterPosition { position, scale_factor });
+        self.queue_command(WindowCommand::SetOuterPosition {
+            position,
+            scale_factor,
+        });
     }
 
     fn surface_size(&self) -> PhysicalSize<u32> {
@@ -1151,7 +1207,9 @@ impl CoreWindow for Window {
         let surface_size = self.surface_size();
         self.frame_extents()
             .map(|frame_extents| {
-                frame_extents.surface_size_to_outer(surface_size.width, surface_size.height).into()
+                frame_extents
+                    .surface_size_to_outer(surface_size.width, surface_size.height)
+                    .into()
             })
             .unwrap_or(surface_size)
     }
@@ -1162,7 +1220,10 @@ impl CoreWindow for Window {
 
     fn set_min_surface_size(&self, min_size: Option<Size>) {
         let scale_factor = self.state.lock().unwrap().scale_factor;
-        self.queue_command(WindowCommand::SetMinSurfaceSize { min_size, scale_factor });
+        self.queue_command(WindowCommand::SetMinSurfaceSize {
+            min_size,
+            scale_factor,
+        });
     }
 
     fn set_max_surface_size(&self, _max_size: Option<Size>) {
@@ -1308,13 +1369,13 @@ impl CoreWindow for Window {
     }
 
     fn set_cursor_position(&self, position: Position) -> Result<(), RequestError> {
-        if self.is_wayland_backend() {
-            if self.state.lock().unwrap().cursor_grab_mode != CursorGrabMode::Locked {
-                return Err(NotSupportedError::new(
-                    "cursor positioning requires a locked pointer on Wayland",
-                )
-                .into());
-            }
+        if self.is_wayland_backend()
+            && self.state.lock().unwrap().cursor_grab_mode != CursorGrabMode::Locked
+        {
+            return Err(NotSupportedError::new(
+                "cursor positioning requires a locked pointer on Wayland",
+            )
+            .into());
         }
 
         self.queue_command(WindowCommand::SetCursorPosition(position));
@@ -1377,7 +1438,9 @@ impl CoreWindow for Window {
     }
 
     fn current_monitor(&self) -> Option<MonitorHandle> {
-        self.gtk_window.surface().and_then(|surface| crate::monitor::current_monitor(&surface))
+        self.gtk_window
+            .surface()
+            .and_then(|surface| crate::monitor::current_monitor(&surface))
     }
 
     fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
@@ -1400,9 +1463,18 @@ impl CoreWindow for Window {
 #[derive(Debug)]
 pub(crate) enum WindowCommand {
     RequestRedraw,
-    SetSurfaceSize { size: Size, scale_factor: f64 },
-    SetMinSurfaceSize { min_size: Option<Size>, scale_factor: f64 },
-    SetOuterPosition { position: Position, scale_factor: f64 },
+    SetSurfaceSize {
+        size: Size,
+        scale_factor: f64,
+    },
+    SetMinSurfaceSize {
+        min_size: Option<Size>,
+        scale_factor: f64,
+    },
+    SetOuterPosition {
+        position: Position,
+        scale_factor: f64,
+    },
     SetTheme(Option<Theme>),
     SetTitle(String),
     SetTransparent(bool),
@@ -1440,41 +1512,49 @@ impl WindowCommand {
                     let (width, height): (i32, i32) = size.to_logical::<i32>(scale_factor).into();
                     window.gtk_window.set_default_size(width, height);
                 }
-            },
-            WindowCommand::SetMinSurfaceSize { min_size, scale_factor } => {
+            }
+            WindowCommand::SetMinSurfaceSize {
+                min_size,
+                scale_factor,
+            } => {
                 let (width, height) = min_size
                     .map(|size| size.to_logical::<i32>(scale_factor).into())
                     .unwrap_or((-1, -1));
                 window.gtk_window.set_size_request(width, height);
-            },
-            WindowCommand::SetOuterPosition { position, scale_factor } => {
+            }
+            WindowCommand::SetOuterPosition {
+                position,
+                scale_factor,
+            } => {
                 if let Some(xwindow) = window.xwindow.lock().unwrap().as_ref() {
                     let position = position.to_physical::<i32>(scale_factor);
                     xwindow.set_position(position);
                 } else {
                     // GDK Wayland does not support client-driven toplevel positioning.
                 }
-            },
+            }
             WindowCommand::SetTheme(theme) => {
                 let is_dark = matches!(theme, Some(Theme::Dark));
                 let settings = WidgetExt::settings(&window.gtk_window);
                 settings.set_gtk_application_prefer_dark_theme(is_dark)
-            },
+            }
             WindowCommand::SetTitle(title) => window.gtk_window.set_title(Some(&title)),
             WindowCommand::SetTransparent(transparent) => window.set_transparent(transparent),
             WindowCommand::SetVisible(visible) => window.gtk_window.set_visible(visible),
             WindowCommand::SetResizable(resizable) => window.gtk_window.set_resizable(resizable),
             WindowCommand::SetEnabledButtons(buttons) => {
                 // GTK4 only exposes the close button through the native toplevel API.
-                window.gtk_window.set_deletable(buttons.contains(WindowButtons::CLOSE));
-            },
+                window
+                    .gtk_window
+                    .set_deletable(buttons.contains(WindowButtons::CLOSE));
+            }
             WindowCommand::SetMinimized(minimized) => {
                 if minimized {
                     window.gtk_window.minimize();
                 } else {
                     window.gtk_window.unminimize();
                 }
-            },
+            }
             WindowCommand::SetMaximized(maximized) => window.gtk_window.set_maximized(maximized),
             WindowCommand::SetFullscreen(fullscreen) => window.set_fullscreen(fullscreen.as_ref()),
             WindowCommand::SetDecorated(decorated) => window.gtk_window.set_decorated(decorated),
@@ -1482,17 +1562,17 @@ impl WindowCommand {
                 if let Some(xwindow) = window.xwindow.lock().unwrap().as_ref() {
                     xwindow.set_window_level(level);
                 }
-            },
+            }
             WindowCommand::SetWindowIcon(icon) => {
                 window.set_window_icon(icon.as_ref());
-            },
+            }
             WindowCommand::SetCursor(cursor) => {
                 if window.state.lock().unwrap().cursor_visible {
                     window.set_cursor(cursor);
                 } else {
                     window.gtk_window.set_cursor(Some(&invisible_cursor()));
                 }
-            },
+            }
             WindowCommand::SetCursorPosition(position) => _ = window.set_cursor_position(position),
 
             WindowCommand::SetCursorGrab(mode) => _ = window.set_cursor_grab(mode),
@@ -1503,7 +1583,7 @@ impl WindowCommand {
                 } else {
                     window.gtk_window.set_cursor(Some(&invisible_cursor()));
                 }
-            },
+            }
             WindowCommand::SetCursorHittest(hittest) => window.set_cursor_hittest(hittest),
             WindowCommand::DragWindow => _ = window.drag_window(),
             WindowCommand::DragResizeWindow(direction) => _ = window.drag_resize_window(direction),
@@ -1516,12 +1596,12 @@ impl WindowCommand {
                 {
                     toplevel.focus(0);
                 }
-            },
+            }
             WindowCommand::RequestUserAttention(request_type) => {
                 if let Some(xwindow) = window.xwindow.lock().unwrap().as_ref() {
                     xwindow.request_user_attention(request_type.is_some());
                 }
-            },
+            }
         }
     }
 }
@@ -1546,14 +1626,19 @@ fn effective_fullscreen(fullscreen: Option<Fullscreen>) -> Option<Fullscreen> {
 
 fn gdk_cursor_from_icon(cursor_icon: CursorIcon) -> Option<gtk4::gdk::Cursor> {
     gtk4::gdk::Cursor::from_name(cursor_icon.name(), None).or_else(|| {
-        cursor_icon.alt_names().iter().find_map(|name| gtk4::gdk::Cursor::from_name(name, None))
+        cursor_icon
+            .alt_names()
+            .iter()
+            .find_map(|name| gtk4::gdk::Cursor::from_name(name, None))
     })
 }
 
 fn gdk_cursor_from_cursor(cursor: &Cursor) -> Option<gtk4::gdk::Cursor> {
     match cursor {
         Cursor::Icon(cursor_icon) => gdk_cursor_from_icon(*cursor_icon),
-        Cursor::Custom(cursor) => cursor.cast_ref::<GtkCustomCursor>().map(GtkCustomCursor::cursor),
+        Cursor::Custom(cursor) => cursor
+            .cast_ref::<GtkCustomCursor>()
+            .map(GtkCustomCursor::cursor),
     }
 }
 
@@ -1585,7 +1670,10 @@ fn monitor_under_pointer(display: &gtk4::gdk::Display) -> Option<gtk4::gdk::Moni
 }
 
 fn first_monitor(display: &gtk4::gdk::Display) -> Option<gtk4::gdk::Monitor> {
-    display.monitors().item(0).and_then(|monitor| monitor.downcast::<gtk4::gdk::Monitor>().ok())
+    display
+        .monitors()
+        .item(0)
+        .and_then(|monitor| monitor.downcast::<gtk4::gdk::Monitor>().ok())
 }
 
 pub(crate) fn theme_from_settings(settings: &gtk4::Settings) -> Theme {
@@ -1595,7 +1683,11 @@ pub(crate) fn theme_from_settings(settings: &gtk4::Settings) -> Theme {
 
 impl rwh_06::HasWindowHandle for Window {
     fn window_handle(&self) -> Result<rwh_06::WindowHandle<'_>, rwh_06::HandleError> {
-        let raw = self.window_handle.lock().unwrap().ok_or(rwh_06::HandleError::Unavailable)?;
+        let raw = self
+            .window_handle
+            .lock()
+            .unwrap()
+            .ok_or(rwh_06::HandleError::Unavailable)?;
 
         unsafe { Ok(rwh_06::WindowHandle::borrow_raw(raw)) }
     }

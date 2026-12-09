@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_int, c_void};
@@ -38,8 +42,15 @@ use crate::window::{UnownedWindow, Window, theme_from_settings};
 
 #[derive(Debug)]
 pub(crate) enum Event {
-    Window { window_id: WindowId, event: winit_core::event::WindowEvent },
-    ScaleFactorChanged { window_id: WindowId, scale_factor: f64, surface_size: PhysicalSize<u32> },
+    Window {
+        window_id: WindowId,
+        event: winit_core::event::WindowEvent,
+    },
+    ScaleFactorChanged {
+        window_id: WindowId,
+        scale_factor: f64,
+        surface_size: PhysicalSize<u32>,
+    },
 }
 
 #[derive(Debug)]
@@ -62,9 +73,8 @@ pub(crate) struct RunState {
 ///
 /// The event loop owns a GTK [`Application`](gtk4::Application) and drives
 /// winit callbacks from GLib's default [`MainContext`](gtk4::glib::MainContext).
-/// Create it on the main thread unless the public winit builder has been
-/// configured to allow another thread. GTK objects created by this backend must
-/// still be used according to GTK's thread and main-context rules.
+/// Create it on the main thread. GTK objects created by this backend must be
+/// used according to GTK's thread and main-context rules.
 ///
 /// GTK4 does not expose one stable event-loop file descriptor; users that need
 /// to wake the loop from another thread should use a winit event-loop proxy.
@@ -80,11 +90,10 @@ pub struct EventLoop {
 /// GTK4-specific event loop attributes.
 ///
 /// These attributes configure the process-wide GTK application created for the
-/// event loop. They are normally set through
-/// [`EventLoopBuilderExtGtk4`](crate::EventLoopBuilderExtGtk4) on the public
-/// `winit` event-loop builder.
+/// event loop. Pass these attributes to [`EventLoop::new`], then pass the
+/// backend to `winit::event_loop::EventLoop::from_backend`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct PlatformSpecificEventLoopAttributes {
+pub struct EventLoopAttributes {
     /// GTK application ID used when registering the underlying
     /// [`gtk4::Application`].
     ///
@@ -144,7 +153,7 @@ impl EventLoop {
     /// Invalid application IDs return [`EventLoopError::NotSupported`], and
     /// failures from GTK/GDK display initialization are returned as
     /// [`EventLoopError::Os`].
-    pub fn new(attributes: &PlatformSpecificEventLoopAttributes) -> Result<Self, EventLoopError> {
+    pub fn new(attributes: &EventLoopAttributes) -> Result<Self, EventLoopError> {
         static EVENT_LOOP_CREATED: AtomicBool = AtomicBool::new(false);
         if EVENT_LOOP_CREATED.swap(true, Ordering::Relaxed) {
             return Err(EventLoopError::RecreationAttempt);
@@ -152,12 +161,12 @@ impl EventLoop {
 
         let application_id = attributes.application_id.as_deref();
 
-        if let Some(application_id) = application_id {
-            if !gtk4::gio::Application::id_is_valid(application_id) {
-                return Err(EventLoopError::NotSupported(NotSupportedError::new(
-                    "invalid GTK application ID",
-                )));
-            }
+        if let Some(application_id) = application_id
+            && !gtk4::gio::Application::id_is_valid(application_id)
+        {
+            return Err(EventLoopError::NotSupported(NotSupportedError::new(
+                "invalid GTK application ID",
+            )));
         }
 
         let flags = if application_id.is_some() {
@@ -170,7 +179,8 @@ impl EventLoop {
 
         let app = gtk4::Application::new(application_id, flags);
         app.connect_activate(|_| {});
-        app.register(None::<&gtk4::gio::Cancellable>).map_err(|err| os_error!(err))?;
+        app.register(None::<&gtk4::gio::Cancellable>)
+            .map_err(|err| os_error!(err))?;
 
         let shared = Rc::new(RefCell::new(SharedState {
             app,
@@ -230,13 +240,13 @@ impl EventLoop {
             match self.pump_app_events(None, &mut app) {
                 PumpStatus::Exit(0) => {
                     break Ok(());
-                },
+                }
                 PumpStatus::Exit(code) => {
                     break Err(EventLoopError::ExitFailure(code));
-                },
+                }
                 PumpStatus::Continue => {
                     continue;
-                },
+                }
             }
         };
 
@@ -277,7 +287,10 @@ impl EventLoop {
 
         if let Some(code) = self.exit_code() {
             self.loop_running = false;
-            self.active_event_loop.run_state.proxy_wake_up.store(false, Ordering::Relaxed);
+            self.active_event_loop
+                .run_state
+                .proxy_wake_up
+                .store(false, Ordering::Relaxed);
 
             PumpStatus::Exit(code)
         } else {
@@ -302,7 +315,7 @@ impl EventLoop {
                 ControlFlow::Poll => Some(Duration::ZERO),
                 ControlFlow::WaitUntil(wait_deadline) => {
                     Some(wait_deadline.saturating_duration_since(start))
-                },
+                }
             };
 
             min_timeout(control_flow_timeout, timeout)
@@ -313,7 +326,7 @@ impl EventLoop {
         match timeout {
             Some(Duration::ZERO) => {
                 dispatched_glib |= self.flush_pending_glib_events();
-            },
+            }
             Some(timeout) => {
                 let expired = Arc::new(AtomicBool::new(false));
                 let expired_clone = expired.clone();
@@ -332,7 +345,7 @@ impl EventLoop {
                     source.remove();
                 }
                 dispatched_glib |= self.flush_pending_glib_events();
-            },
+            }
             None => {
                 while !self.exiting() && !self.has_pending() {
                     dispatched_glib |= self.context.iteration(true);
@@ -341,21 +354,30 @@ impl EventLoop {
                     }
                 }
                 dispatched_glib |= self.flush_pending_glib_events();
-            },
+            }
         }
 
         // NB: `StartCause::Init` is handled as a special case and doesn't need
         // to be considered here.
         let cause = match self.control_flow() {
             ControlFlow::Poll => StartCause::Poll,
-            ControlFlow::Wait => StartCause::WaitCancelled { start, requested_resume: None },
+            ControlFlow::Wait => StartCause::WaitCancelled {
+                start,
+                requested_resume: None,
+            },
             ControlFlow::WaitUntil(deadline) => {
                 if Instant::now() < deadline {
-                    StartCause::WaitCancelled { start, requested_resume: Some(deadline) }
+                    StartCause::WaitCancelled {
+                        start,
+                        requested_resume: Some(deadline),
+                    }
                 } else {
-                    StartCause::ResumeTimeReached { start, requested_resume: deadline }
+                    StartCause::ResumeTimeReached {
+                        start,
+                        requested_resume: deadline,
+                    }
                 }
-            },
+            }
         };
 
         // False positive / spurious wake ups could lead to us spamming
@@ -363,7 +385,10 @@ impl EventLoop {
         // dispatch.
         if !dispatched_glib
             && !self.has_pending()
-            && !matches!(&cause, StartCause::ResumeTimeReached { .. } | StartCause::Poll)
+            && !matches!(
+                &cause,
+                StartCause::ResumeTimeReached { .. } | StartCause::Poll
+            )
             && timeout.is_none()
         {
             return;
@@ -374,7 +399,10 @@ impl EventLoop {
 
     fn has_pending(&self) -> bool {
         let shared = self.active_event_loop.shared.borrow();
-        self.active_event_loop.run_state.proxy_wake_up.load(Ordering::Relaxed)
+        self.active_event_loop
+            .run_state
+            .proxy_wake_up
+            .load(Ordering::Relaxed)
             || !shared.commands.lock().unwrap().is_empty()
             || !shared.events_sink.is_empty()
     }
@@ -386,13 +414,19 @@ impl EventLoop {
             app.can_create_surfaces(&self.active_event_loop);
         }
 
-        if self.active_event_loop.run_state.proxy_wake_up.swap(false, Ordering::Relaxed) {
+        if self
+            .active_event_loop
+            .run_state
+            .proxy_wake_up
+            .swap(false, Ordering::Relaxed)
+        {
             app.proxy_wake_up(&self.active_event_loop);
         }
 
         {
             let command_sink = self.active_event_loop.shared.borrow().commands.clone();
-            self.buffer_command_sink.append(&mut command_sink.lock().unwrap());
+            self.buffer_command_sink
+                .append(&mut command_sink.lock().unwrap());
         }
         for command in self.buffer_command_sink.drain() {
             match command {
@@ -407,8 +441,12 @@ impl EventLoop {
                     };
 
                     command.apply_to(&window);
-                },
-                Command::CloseWindow(window) => window.destroy(),
+                }
+                Command::CloseWindow(window) => {
+                    if let Some(window) = window.upgrade() {
+                        window.destroy();
+                    }
+                }
             }
         }
 
@@ -420,8 +458,12 @@ impl EventLoop {
             match event {
                 Event::Window { window_id, event } => {
                     app.window_event(&self.active_event_loop, window_id, event);
-                },
-                Event::ScaleFactorChanged { window_id, scale_factor, surface_size } => {
+                }
+                Event::ScaleFactorChanged {
+                    window_id,
+                    scale_factor,
+                    surface_size,
+                } => {
                     let old_surface_size = surface_size;
                     let surface_size = Arc::new(Mutex::new(surface_size));
                     let event = WindowEvent::ScaleFactorChanged {
@@ -446,7 +488,7 @@ impl EventLoop {
                         let (width, height) = logical_size.into();
                         window.gtk_window.set_default_size(width, height);
                     }
-                },
+                }
             }
         }
 
@@ -466,11 +508,19 @@ impl EventLoop {
             };
 
             if window.requests.take_close_requested() {
-                app.window_event(&self.active_event_loop, window_id, WindowEvent::CloseRequested);
+                app.window_event(
+                    &self.active_event_loop,
+                    window_id,
+                    WindowEvent::CloseRequested,
+                );
             }
 
             if window.take_redraw_requested() {
-                app.window_event(&self.active_event_loop, window_id, WindowEvent::RedrawRequested);
+                app.window_event(
+                    &self.active_event_loop,
+                    window_id,
+                    WindowEvent::RedrawRequested,
+                );
             }
         }
 
@@ -513,7 +563,10 @@ impl EventLoopProxyProvider for EventLoopProxy {
 
 impl EventLoopProxy {
     fn new(proxy_wake_up: Arc<AtomicBool>, context: gtk4::glib::MainContext) -> Self {
-        Self { proxy_wake_up, context }
+        Self {
+            proxy_wake_up,
+            context,
+        }
     }
 }
 
@@ -539,7 +592,9 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         &self,
         custom_cursor: CustomCursorSource,
     ) -> Result<CoreCustomCursor, CustomCursorError> {
-        Ok(CoreCustomCursor(Arc::new(GtkCustomCursor::new(custom_cursor)?)))
+        Ok(CoreCustomCursor(Arc::new(GtkCustomCursor::new(
+            custom_cursor,
+        )?)))
     }
 
     fn available_monitors(&self) -> Box<dyn Iterator<Item = MonitorHandle>> {
@@ -608,8 +663,15 @@ impl CoreActiveEventLoop for ActiveEventLoop {
 
         let serial = AsyncRequestSerial::get();
 
-        let event = WindowEvent::DataTransferReceived { id, serial, value: typed_data.clone() };
-        self.shared.borrow_mut().events_sink.push_window_event(event, transfer.window_id());
+        let event = WindowEvent::DataTransferReceived {
+            id,
+            serial,
+            value: typed_data.clone(),
+        };
+        self.shared
+            .borrow_mut()
+            .events_sink
+            .push_window_event(event, transfer.window_id());
         self.context.wakeup();
 
         Ok(serial)
@@ -674,7 +736,9 @@ impl CoreActiveEventLoop for ActiveEventLoop {
             .windows
             .get(&source)
             .and_then(Weak::upgrade)
-            .ok_or(os_error!("Tried to initiate drag, but source window ID was invalid"))?;
+            .ok_or(os_error!(
+                "Tried to initiate drag, but source window ID was invalid"
+            ))?;
 
         let drag = window.start_drag(&provider, gdk_actions, icon)?;
         let id = self.shared.borrow_mut().dnd.next_data_transfer_id();
@@ -690,8 +754,13 @@ impl CoreActiveEventLoop for ActiveEventLoop {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OwnedDisplayHandle {
-    Wayland { display: NonNull<c_void> },
-    Xlib { display: NonNull<c_void>, screen: c_int },
+    Wayland {
+        display: NonNull<c_void>,
+    },
+    Xlib {
+        display: NonNull<c_void>,
+        screen: c_int,
+    },
 }
 
 unsafe impl Send for OwnedDisplayHandle {}
@@ -715,10 +784,10 @@ impl rwh_06::HasDisplayHandle for OwnedDisplayHandle {
         let raw = match *self {
             OwnedDisplayHandle::Wayland { display } => {
                 rwh_06::WaylandDisplayHandle::new(display).into()
-            },
+            }
             OwnedDisplayHandle::Xlib { display, screen } => {
                 rwh_06::XlibDisplayHandle::new(Some(display), screen).into()
-            },
+            }
         };
         unsafe { Ok(rwh_06::DisplayHandle::borrow_raw(raw)) }
     }

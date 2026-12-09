@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 //! Keysym → `Key`/`KeyLocation` lookup tables.
 //!
 //! Vendored from `winit_common::xkb::keymap`, which does not export them.

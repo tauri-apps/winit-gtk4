@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::future::Future;
@@ -51,7 +55,11 @@ impl DndState {
     }
 
     pub(crate) fn clear_receive_drag(&mut self, id: DataTransferId) {
-        if self.receive_drag.as_ref().is_some_and(|offer| offer.transfer_id() == id) {
+        if self
+            .receive_drag
+            .as_ref()
+            .is_some_and(|offer| offer.transfer_id() == id)
+        {
             self.receive_drag = None;
         }
     }
@@ -61,7 +69,11 @@ impl DndState {
     }
 
     pub(crate) fn clear_send_drag(&mut self, id: DataTransferId) -> bool {
-        if self.send_drag.as_ref().is_some_and(|send| send.data_transfer_id == id) {
+        if self
+            .send_drag
+            .as_ref()
+            .is_some_and(|send| send.data_transfer_id == id)
+        {
             self.send_drag = None;
             true
         } else {
@@ -144,7 +156,10 @@ pub(crate) fn connect_ingoing_drag(
                             shared.dnd.set_receive_drag(offer);
                             drag_state.set_transfer_id(id);
 
-                            let event = WindowEvent::DragEntered { id, position: Some(position) };
+                            let event = WindowEvent::DragEntered {
+                                id,
+                                position: Some(position),
+                            };
                             shared.events_sink.push_window_event(event, window_id);
                         }
                     },
@@ -172,14 +187,25 @@ pub(crate) fn connect_ingoing_drag(
             if let Some(id) = drag_state.transfer_id() {
                 let (proposed_action, selected_gdk_action) = {
                     let shared = shared.borrow();
-                    match shared.dnd.receive_drag().filter(|offer| offer.transfer_id() == id) {
+                    match shared
+                        .dnd
+                        .receive_drag()
+                        .filter(|offer| offer.transfer_id() == id)
+                    {
                         Some(offer) => (offer.proposed_action(), offer.selected_gdk_action()),
                         None => (None, None),
                     }
                 };
 
-                let event = WindowEvent::DragPosition { id, position, proposed_action };
-                shared.borrow_mut().events_sink.push_window_event(event, window.id());
+                let event = WindowEvent::DragPosition {
+                    id,
+                    position,
+                    proposed_action,
+                };
+                shared
+                    .borrow_mut()
+                    .events_sink
+                    .push_window_event(event, window.id());
 
                 return selected_gdk_action.unwrap_or_else(gdk::DragAction::empty);
             }
@@ -206,7 +232,9 @@ pub(crate) fn connect_ingoing_drag(
             if let Some(id) = id {
                 let mut shared = shared.borrow_mut();
                 shared.dnd.clear_receive_drag(id);
-                shared.events_sink.push_window_event(WindowEvent::DragLeft { id }, window.id());
+                shared
+                    .events_sink
+                    .push_window_event(WindowEvent::DragLeft { id }, window.id());
             }
         });
     }
@@ -265,7 +293,7 @@ pub(crate) fn connect_ingoing_drag(
                     drag_state.set_transfer_id(id);
 
                     id
-                },
+                }
             };
 
             drag_state.reset();
@@ -273,8 +301,13 @@ pub(crate) fn connect_ingoing_drag(
             let mut shared = shared.borrow_mut();
 
             if !has_entered {
-                let entered_event = WindowEvent::DragEntered { id, position: Some(position) };
-                shared.events_sink.push_window_event(entered_event, window_id);
+                let entered_event = WindowEvent::DragEntered {
+                    id,
+                    position: Some(position),
+                };
+                shared
+                    .events_sink
+                    .push_window_event(entered_event, window_id);
             }
 
             let proposed_action = shared
@@ -285,15 +318,20 @@ pub(crate) fn connect_ingoing_drag(
 
             match proposed_action {
                 proposed_action @ Some(_) => {
-                    let drop_event = WindowEvent::DragDropped { id, proposed_action };
+                    let drop_event = WindowEvent::DragDropped {
+                        id,
+                        proposed_action,
+                    };
                     shared.events_sink.push_window_event(drop_event, window_id);
                     true
-                },
+                }
                 None => {
                     shared.dnd.clear_receive_drag(id);
-                    shared.events_sink.push_window_event(WindowEvent::DragLeft { id }, window_id);
+                    shared
+                        .events_sink
+                        .push_window_event(WindowEvent::DragLeft { id }, window_id);
                     false
-                },
+                }
             }
         });
     }
@@ -303,7 +341,11 @@ pub(crate) fn connect_ingoing_drag(
 
 fn paths_from_value(value: &gtk4::glib::Value) -> Option<Vec<PathBuf>> {
     let file_list = value.get::<gdk::FileList>().ok()?;
-    let paths: Vec<_> = file_list.files().into_iter().filter_map(|file| file.path()).collect();
+    let paths: Vec<_> = file_list
+        .files()
+        .into_iter()
+        .filter_map(|file| file.path())
+        .collect();
 
     (!paths.is_empty()).then_some(paths)
 }
@@ -405,7 +447,10 @@ impl DataOffer {
 
     pub(crate) fn typed_data(&self, type_: &dyn TransferType) -> Option<TypedFileData> {
         let type_ = *self.find_type_dyn(type_)?;
-        Some(TypedFileData { type_, paths: self.paths.clone() })
+        Some(TypedFileData {
+            type_,
+            paths: self.paths.clone(),
+        })
     }
 
     pub(crate) fn find_type_dyn<'a>(&'a self, type_: &'a dyn TransferType) -> Option<&'a TypeHint> {
@@ -476,7 +521,11 @@ impl DragSource {
         drag: gdk::Drag,
         provider: GtkContentProvider,
     ) -> Self {
-        Self { data_transfer_id, _drag: drag, _provider: provider }
+        Self {
+            data_transfer_id,
+            _drag: drag,
+            _provider: provider,
+        }
     }
 }
 
@@ -488,7 +537,11 @@ pub(crate) struct TypedFileData {
 
 impl TypedFileData {
     fn uris(&self) -> io::Result<Vec<String>> {
-        Ok(self.paths.iter().map(|path| gio::File::for_path(path).uri().to_string()).collect())
+        Ok(self
+            .paths
+            .iter()
+            .map(|path| gio::File::for_path(path).uri().to_string())
+            .collect())
     }
 
     fn uri_list_string(&self) -> io::Result<String> {
@@ -504,7 +557,9 @@ impl TypedData for TypedFileData {
     }
 
     fn try_read(&self) -> Option<Box<dyn io::BufRead>> {
-        Some(Box::new(io::Cursor::new(self.uri_list_string().ok()?.into_bytes())))
+        Some(Box::new(io::Cursor::new(
+            self.uri_list_string().ok()?.into_bytes(),
+        )))
     }
 
     fn try_as_uris(&self) -> io::Result<Vec<String>> {
@@ -616,36 +671,143 @@ impl MimeType {
         ("text/html", TypeHint::Html),
         ("text/html; charset=utf-8", TypeHint::Html),
         ("application/rtf", TypeHint::Rtf),
-        ("audio/aac", TypeHint::Audio { extension_hint: Some("aac") }),
-        ("audio/aiff", TypeHint::Audio { extension_hint: Some("aif") }),
-        ("audio/flac", TypeHint::Audio { extension_hint: Some("flac") }),
-        ("audio/vnd.wav", TypeHint::Audio { extension_hint: Some("wav") }),
-        ("audio/vnd.wave", TypeHint::Audio { extension_hint: Some("wav") }),
-        ("audio/wav", TypeHint::Audio { extension_hint: Some("wav") }),
-        ("audio/wave", TypeHint::Audio { extension_hint: Some("wav") }),
-        ("audio/x-wav", TypeHint::Audio { extension_hint: Some("wav") }),
-        ("audio/ogg", TypeHint::Audio { extension_hint: Some("ogg") }),
-        ("audio/mpeg", TypeHint::Audio { extension_hint: Some("mp3") }),
-        ("image/bmp", TypeHint::Image { extension_hint: Some("bmp") }),
-        ("image/gif", TypeHint::Image { extension_hint: Some("gif") }),
-        ("image/jpeg", TypeHint::Image { extension_hint: Some("jpg") }),
-        ("image/pjpeg", TypeHint::Image { extension_hint: Some("jpg") }),
-        ("image/png", TypeHint::Image { extension_hint: Some("png") }),
-        ("image/svg+xml", TypeHint::Image { extension_hint: Some("svg") }),
-        ("image/tiff", TypeHint::Image { extension_hint: Some("tiff") }),
-        ("image/webp", TypeHint::Image { extension_hint: Some("webp") }),
-        ("image/x-icon", TypeHint::Image { extension_hint: Some("ico") }),
-        ("image/x-panasonic-raw", TypeHint::Image { extension_hint: Some("raw") }),
+        (
+            "audio/aac",
+            TypeHint::Audio {
+                extension_hint: Some("aac"),
+            },
+        ),
+        (
+            "audio/aiff",
+            TypeHint::Audio {
+                extension_hint: Some("aif"),
+            },
+        ),
+        (
+            "audio/flac",
+            TypeHint::Audio {
+                extension_hint: Some("flac"),
+            },
+        ),
+        (
+            "audio/vnd.wav",
+            TypeHint::Audio {
+                extension_hint: Some("wav"),
+            },
+        ),
+        (
+            "audio/vnd.wave",
+            TypeHint::Audio {
+                extension_hint: Some("wav"),
+            },
+        ),
+        (
+            "audio/wav",
+            TypeHint::Audio {
+                extension_hint: Some("wav"),
+            },
+        ),
+        (
+            "audio/wave",
+            TypeHint::Audio {
+                extension_hint: Some("wav"),
+            },
+        ),
+        (
+            "audio/x-wav",
+            TypeHint::Audio {
+                extension_hint: Some("wav"),
+            },
+        ),
+        (
+            "audio/ogg",
+            TypeHint::Audio {
+                extension_hint: Some("ogg"),
+            },
+        ),
+        (
+            "audio/mpeg",
+            TypeHint::Audio {
+                extension_hint: Some("mp3"),
+            },
+        ),
+        (
+            "image/bmp",
+            TypeHint::Image {
+                extension_hint: Some("bmp"),
+            },
+        ),
+        (
+            "image/gif",
+            TypeHint::Image {
+                extension_hint: Some("gif"),
+            },
+        ),
+        (
+            "image/jpeg",
+            TypeHint::Image {
+                extension_hint: Some("jpg"),
+            },
+        ),
+        (
+            "image/pjpeg",
+            TypeHint::Image {
+                extension_hint: Some("jpg"),
+            },
+        ),
+        (
+            "image/png",
+            TypeHint::Image {
+                extension_hint: Some("png"),
+            },
+        ),
+        (
+            "image/svg+xml",
+            TypeHint::Image {
+                extension_hint: Some("svg"),
+            },
+        ),
+        (
+            "image/tiff",
+            TypeHint::Image {
+                extension_hint: Some("tiff"),
+            },
+        ),
+        (
+            "image/webp",
+            TypeHint::Image {
+                extension_hint: Some("webp"),
+            },
+        ),
+        (
+            "image/x-icon",
+            TypeHint::Image {
+                extension_hint: Some("ico"),
+            },
+        ),
+        (
+            "image/x-panasonic-raw",
+            TypeHint::Image {
+                extension_hint: Some("raw"),
+            },
+        ),
     ];
 
     fn from_dyn(type_: &dyn TransferType) -> impl Iterator<Item = Self> + '_ {
         let downcast = type_.cast_ref::<Self>().cloned();
-        let from_hint = downcast.is_none().then_some(()).into_iter().flat_map(move |_| {
-            Self::MIME_HINT_MAP
-                .iter()
-                .filter(move |(_, hint)| <TypeHint as TransferType>::matches(hint, type_))
-                .map(|(mime, hint)| Self { mime: (*mime).into(), hint: Some(*hint) })
-        });
+        let from_hint = downcast
+            .is_none()
+            .then_some(())
+            .into_iter()
+            .flat_map(move |_| {
+                Self::MIME_HINT_MAP
+                    .iter()
+                    .filter(move |(_, hint)| <TypeHint as TransferType>::matches(hint, type_))
+                    .map(|(mime, hint)| Self {
+                        mime: (*mime).into(),
+                        hint: Some(*hint),
+                    })
+            });
 
         downcast.into_iter().chain(from_hint)
     }
@@ -656,15 +818,22 @@ impl MimeType {
             .find_map(|(haystack, hint)| (*haystack == mime).then_some(*hint))
             .or_else(|| {
                 if mime.starts_with("image/") {
-                    Some(TypeHint::Image { extension_hint: None })
+                    Some(TypeHint::Image {
+                        extension_hint: None,
+                    })
                 } else if mime.starts_with("audio/") {
-                    Some(TypeHint::Audio { extension_hint: None })
+                    Some(TypeHint::Audio {
+                        extension_hint: None,
+                    })
                 } else {
                     None
                 }
             });
 
-        Self { mime: mime.into(), hint }
+        Self {
+            mime: mime.into(),
+            hint,
+        }
     }
 
     fn as_str(&self) -> &str {
@@ -676,7 +845,11 @@ impl MimeType {
         let Some((_, charset)) = split.and_then(|opts| opts.split_once("charset=")) else {
             return Ok(());
         };
-        let charset = charset.split_once(',').map(|(first, _)| first).unwrap_or(charset).trim();
+        let charset = charset
+            .split_once(',')
+            .map(|(first, _)| first)
+            .unwrap_or(charset)
+            .trim();
 
         if charset.eq_ignore_ascii_case("utf-8") || charset.eq_ignore_ascii_case("utf8") {
             Ok(())
@@ -702,7 +875,8 @@ impl TransferType for MimeType {
         if let Some(other_mime) = other.cast_ref::<Self>() {
             self == other_mime
         } else {
-            self.hint().is_some_and(|hint| other.hint().is_some_and(|other| hint.matches(&other)))
+            self.hint()
+                .is_some_and(|hint| other.hint().is_some_and(|other| hint.matches(&other)))
         }
     }
 }
@@ -766,7 +940,10 @@ mod send_provider {
                 return string_value(data);
             }
 
-            Err(io_error(gio::IOErrorEnum::NotSupported, "unsupported GDK content value type"))
+            Err(io_error(
+                gio::IOErrorEnum::NotSupported,
+                "unsupported GDK content value type",
+            ))
         }
 
         fn write_mime_type_future(
@@ -782,7 +959,11 @@ mod send_provider {
                 let bytes = bytes?;
                 let result = stream.write_all_future(bytes, io_priority).await;
                 let (_, _, partial_error) = result.map_err(|(_, error)| error)?;
-                if let Some(error) = partial_error { Err(error) } else { Ok(()) }
+                if let Some(error) = partial_error {
+                    Err(error)
+                } else {
+                    Ok(())
+                }
             })
         }
     }
@@ -808,11 +989,17 @@ mod send_provider {
             SendData::Uris(uris) => uris,
             SendData::String(uri) => vec![uri],
             _ => {
-                return Err(io_error(gio::IOErrorEnum::InvalidData, "URI list data was bytes"));
-            },
+                return Err(io_error(
+                    gio::IOErrorEnum::InvalidData,
+                    "URI list data was bytes",
+                ));
+            }
         };
 
-        let files = uris.iter().map(|uri| gio::File::for_uri(uri.as_str())).collect::<Vec<_>>();
+        let files = uris
+            .iter()
+            .map(|uri| gio::File::for_uri(uri.as_str()))
+            .collect::<Vec<_>>();
         Ok(gdk::FileList::from_array(&files).to_value())
     }
 
@@ -822,7 +1009,10 @@ mod send_provider {
             SendData::Uris(uris) => Ok(String::from_utf8(encode_uri_list(uris))
                 .map_err(|_| io_error(gio::IOErrorEnum::InvalidData, "URI list was not UTF-8"))?
                 .to_value()),
-            _ => Err(io_error(gio::IOErrorEnum::InvalidData, "string data was bytes")),
+            _ => Err(io_error(
+                gio::IOErrorEnum::InvalidData,
+                "string data was bytes",
+            )),
         }
     }
 
@@ -832,9 +1022,12 @@ mod send_provider {
             SendData::String(string) => {
                 mime_type.validate_utf8_charset()?;
                 Ok(string.into_bytes())
-            },
+            }
             SendData::Bytes(bytes) => Ok(bytes),
-            _ => Err(io_error(gio::IOErrorEnum::NotSupported, "unsupported data kind")),
+            _ => Err(io_error(
+                gio::IOErrorEnum::NotSupported,
+                "unsupported data kind",
+            )),
         }
     }
 

@@ -1,0 +1,35 @@
+# Copyright 2026 Tauri Programme within The Commons Conservancy
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "winit-gtk4"
+version = "0.0.0"
+description = "A GTK4 external backend for winit"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/tauri-apps/winit-gtk4"
+documentation = "https://docs.rs/winit-gtk4"
+readme = "README.md"
+categories = ["gui"]
+keywords = ["windowing", "gtk4", "winit", "linux"]
+
+[dependencies]
+dpi = "0.1.2"
+gdk4-wayland = { version = "0.11.4", features = ["wayland_crate"] }
+gdk4-x11 = { version = "0.11.4", features = ["xlib"] }
+gtk4 = { version = "0.11.4", features = ["v4_14"] }
+rwh_06 = { package = "raw-window-handle", version = "0.6", features = ["std"] }
+wayland-client = "0.31.10"
+wayland-protocols = { version = "0.32.11", features = ["client", "unstable"] }
+winit-common = { version = "=0.31.0-beta.5", features = ["xkb"] }
+winit-core = "=0.31.0-beta.5"
+x11rb = { version = "0.14.0", default-features = false }
+xkbcommon-dl = "0.4.2"
+
+[dev-dependencies]
+winit = { version = "=0.31.0-beta.5", default-features = false }
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]

@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Weak;
@@ -54,7 +58,10 @@ fn connect_motion(
                 primary: pointer.primary,
                 kind: pointer.kind,
             };
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
         });
     }
 
@@ -80,7 +87,10 @@ fn connect_motion(
                 primary: pointer.primary,
                 source: pointer.source,
             };
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
         });
     }
 
@@ -104,7 +114,10 @@ fn connect_motion(
                 primary: pointer.primary,
                 kind: pointer.kind,
             };
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
         });
     }
 
@@ -126,7 +139,10 @@ fn connect_buttons(
         };
 
         if let Some(event) = pointer_button_event(event, &window) {
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
         }
 
         gtk4::glib::Propagation::Proceed
@@ -183,9 +199,13 @@ fn connect_scroll(
                 TouchPhase::Moved
             };
 
-            let device_source = controller.current_event_device().map(|device| device.source());
+            let device_source = controller
+                .current_event_device()
+                .map(|device| device.source());
             let scroll_unit = controller.current_event().and_then(|event| {
-                event.downcast_ref::<gtk4::gdk::ScrollEvent>().map(|event| event.unit())
+                event
+                    .downcast_ref::<gtk4::gdk::ScrollEvent>()
+                    .map(|event| event.unit())
             });
             // Read the original event's unit: DISCRETE makes the controller's unit always Wheel.
             // GDK does not expose momentum phases, so smooth scrolling alone cannot imply Momentum.
@@ -200,11 +220,16 @@ fn connect_scroll(
 
             let event = WindowEvent::MouseWheel {
                 source,
-                device_id: controller.current_event_device().and_then(|device| device_id(&device)),
+                device_id: controller
+                    .current_event_device()
+                    .and_then(|device| device_id(&device)),
                 delta: MouseScrollDelta::LineDelta(dx as f32, dy as f32),
                 phase,
             };
-            shared.borrow_mut().events_sink.push_window_event(event, window.id());
+            shared
+                .borrow_mut()
+                .events_sink
+                .push_window_event(event, window.id());
 
             gtk4::glib::Propagation::Proceed
         });
@@ -230,7 +255,10 @@ fn connect_scroll(
                     delta: MouseScrollDelta::LineDelta(0.0, 0.0),
                     phase: TouchPhase::Ended,
                 };
-                shared.borrow_mut().events_sink.push_window_event(event, window.id());
+                shared
+                    .borrow_mut()
+                    .events_sink
+                    .push_window_event(event, window.id());
             }
 
             next_phase.set(TouchPhase::Moved);
@@ -260,11 +288,11 @@ impl PointerMetadata {
         match device.source() {
             InputSource::Mouse | InputSource::Touchpad | InputSource::Trackpoint => {
                 Self::mouse(device_id)
-            },
+            }
 
             InputSource::Pen | InputSource::TabletPad => {
                 Self::tablet_tool(&device, device_id, event.as_ref())
-            },
+            }
 
             // Touch needs its own controller path to emit the full entered/button/moved/left
             // lifecycle with stable finger IDs.
@@ -341,7 +369,12 @@ fn pointer_button_event(event: &gtk4::gdk::Event, window: &UnownedWindow) -> Opt
             let timestamp = event.time();
             *window.pointer_device.lock().unwrap() = Some(device.clone());
             *window.pointer_button_press.lock().unwrap() = Some(PointerButtonPressState {
-                button_press: PointerButtonPress { button, x, y, timestamp },
+                button_press: PointerButtonPress {
+                    button,
+                    x,
+                    y,
+                    timestamp,
+                },
                 button_event: event.clone(),
             });
         };
@@ -406,9 +439,13 @@ fn tablet_tool_kind(tool_type: gtk4::gdk::DeviceToolType) -> TabletToolKind {
 fn tablet_tool_data(event: Option<&gtk4::gdk::Event>) -> Option<TabletToolData> {
     let event = event?;
     let data = TabletToolData {
-        force: event.axis(gtk4::gdk::AxisUse::Pressure).map(Force::Normalized),
+        force: event
+            .axis(gtk4::gdk::AxisUse::Pressure)
+            .map(Force::Normalized),
         tangential_force: None,
-        twist: event.axis(gtk4::gdk::AxisUse::Rotation).map(rotation_to_twist),
+        twist: event
+            .axis(gtk4::gdk::AxisUse::Rotation)
+            .map(rotation_to_twist),
         tilt: tablet_tool_tilt(event),
         angle: None,
     };
@@ -420,7 +457,10 @@ fn tablet_tool_tilt(event: &gtk4::gdk::Event) -> Option<TabletToolTilt> {
     let x = event.axis(gtk4::gdk::AxisUse::Xtilt)?;
     let y = event.axis(gtk4::gdk::AxisUse::Ytilt)?;
 
-    Some(TabletToolTilt { x: tilt_axis_to_degrees(x), y: tilt_axis_to_degrees(y) })
+    Some(TabletToolTilt {
+        x: tilt_axis_to_degrees(x),
+        y: tilt_axis_to_degrees(y),
+    })
 }
 
 fn tilt_axis_to_degrees(value: f64) -> i8 {

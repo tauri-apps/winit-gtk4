@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::ptr::NonNull;
 use std::sync::Arc;
 
@@ -5,9 +9,23 @@ use dpi::{PhysicalPosition, PhysicalSize};
 use gtk4::prelude::*;
 use winit_core::error::{NotSupportedError, RequestError};
 use winit_core::window::{CursorGrabMode, WindowLevel};
-use winit_x11::x11_util;
-use x11_util::{AtomName, StateOperation};
-pub(crate) use x11_util::{FrameExtentsHeuristic, XConnection};
+mod connection;
+mod geometry;
+
+use connection::X11Error;
+pub(crate) use connection::XConnection;
+pub(crate) use geometry::FrameExtentsHeuristic;
+
+enum StateOperation {
+    Remove = 0,
+    Add = 1,
+}
+
+impl From<bool> for StateOperation {
+    fn from(enabled: bool) -> Self {
+        if enabled { Self::Add } else { Self::Remove }
+    }
+}
 use x11rb::connection::Connection;
 use x11rb::properties::{WmHints, WmSizeHints, WmSizeHintsSpecification};
 use x11rb::protocol::xproto::{self, ConnectionExt as _};
@@ -18,8 +36,7 @@ use crate::event_loop::OwnedDisplayHandle;
 pub(crate) fn x_connection(display: gtk4::gdk::Display) -> Option<Arc<XConnection>> {
     let display = display.downcast::<gdk4_x11::X11Display>().ok()?;
     let root = display.xrootwindow() as xproto::Window;
-    let xconn = Arc::new(XConnection::new(None).ok()?);
-    xconn.update_cached_wm_info(root);
+    let xconn = Arc::new(XConnection::new(display.name().as_str(), root).ok()?);
     Some(xconn)
 }
 
@@ -34,7 +51,10 @@ pub(crate) fn raw_display_handle(
     let xdisplay = NonNull::new(xdisplay.cast()).ok_or(rwh_06::HandleError::Unavailable)?;
     let screen = display.screen().screen_number();
 
-    Ok(Some(OwnedDisplayHandle::Xlib { display: xdisplay, screen }))
+    Ok(Some(OwnedDisplayHandle::Xlib {
+        display: xdisplay,
+        screen,
+    }))
 }
 
 pub(crate) fn raw_window_handle(surface: &gtk4::gdk::Surface) -> Option<rwh_06::RawWindowHandle> {
@@ -74,7 +94,11 @@ impl GtkXWindow {
             return None;
         }
 
-        Some(Self { xconn, xid: xid as xproto::Window, root })
+        Some(Self {
+            xconn,
+            xid: xid as xproto::Window,
+            root,
+        })
     }
 
     pub fn set_position(&self, position: PhysicalPosition<i32>) {
@@ -82,20 +106,34 @@ impl GtkXWindow {
             .ok()
             .and_then(|cookie| cookie.reply().ok())
             .flatten()
-            .unwrap_or_else(WmSizeHints::new);
+            .unwrap_or_default();
 
-        hints.position = Some((WmSizeHintsSpecification::UserSpecified, position.x, position.y));
+        hints.position = Some((
+            WmSizeHintsSpecification::UserSpecified,
+            position.x,
+            position.y,
+        ));
         let _ = hints.set_normal_hints(self.xconn.xcb_connection(), self.xid);
 
-        let configure = xproto::ConfigureWindowAux::new().x(position.x).y(position.y);
-        let _ = self.xconn.xcb_connection().configure_window(self.xid, &configure);
+        let configure = xproto::ConfigureWindowAux::new()
+            .x(position.x)
+            .y(position.y);
+        let _ = self
+            .xconn
+            .xcb_connection()
+            .configure_window(self.xid, &configure);
 
         let _ = self.xconn.xcb_connection().flush();
     }
 
     pub fn request_surface_size(&self, size: PhysicalSize<u32>) {
-        let configure = xproto::ConfigureWindowAux::new().width(size.width).height(size.height);
-        let _ = self.xconn.xcb_connection().configure_window(self.xid, &configure);
+        let configure = xproto::ConfigureWindowAux::new()
+            .width(size.width)
+            .height(size.height);
+        let _ = self
+            .xconn
+            .xcb_connection()
+            .configure_window(self.xid, &configure);
 
         let _ = self.xconn.xcb_connection().flush();
     }
@@ -126,10 +164,11 @@ impl GtkXWindow {
             .ungrab_pointer(x11rb::CURRENT_TIME)
             .map_err(|err| os_error!(err))?;
 
-        let result = match mode {
-            CursorGrabMode::None => {
-                self.xconn.flush_requests().map_err(|err| os_error!(err).into())
-            },
+        match mode {
+            CursorGrabMode::None => self
+                .xconn
+                .flush_requests()
+                .map_err(|err| os_error!(err).into()),
             CursorGrabMode::Confined => {
                 let result = self
                     .xconn
@@ -163,33 +202,34 @@ impl GtkXWindow {
                     xproto::GrabStatus::SUCCESS => Ok(()),
                     xproto::GrabStatus::ALREADY_GRABBED => {
                         Err("Cursor could not be confined: already confined by another client")
-                    },
+                    }
                     xproto::GrabStatus::INVALID_TIME => {
                         Err("Cursor could not be confined: invalid time")
-                    },
+                    }
                     xproto::GrabStatus::NOT_VIEWABLE => {
                         Err("Cursor could not be confined: confine location not viewable")
-                    },
+                    }
                     xproto::GrabStatus::FROZEN => {
                         Err("Cursor could not be confined: frozen by another client")
-                    },
+                    }
                     status => {
                         let err =
                             format!("cursor could not be confined: unexpected status {status:?}");
                         return Err(os_error!(err).into());
-                    },
+                    }
                 }
                 .map_err(|err| os_error!(err).into())
-            },
-            CursorGrabMode::Locked => return Ok(()),
-        };
-
-        result
+            }
+            CursorGrabMode::Locked => Ok(()),
+        }
     }
 
     pub fn inner_position(&self) -> Option<PhysicalPosition<i32>> {
         let coords = self.xconn.translate_coords_root(self.xid, self.root).ok()?;
-        Some(PhysicalPosition::new(coords.dst_x.into(), coords.dst_y.into()))
+        Some(PhysicalPosition::new(
+            coords.dst_x.into(),
+            coords.dst_y.into(),
+        ))
     }
 
     pub fn frame_extents(&self) -> FrameExtentsHeuristic {
@@ -199,14 +239,23 @@ impl GtkXWindow {
     pub fn set_parent(&self, parent: xproto::Window, position: PhysicalPosition<i32>) {
         let x = position.x.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
         let y = position.y.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
-        let _ = self.xconn.xcb_connection().reparent_window(self.xid, parent, x, y);
+        let _ = self
+            .xconn
+            .xcb_connection()
+            .reparent_window(self.xid, parent, x, y);
 
         let _ = self.xconn.xcb_connection().flush();
     }
 
     pub fn set_window_level(&self, level: WindowLevel) {
-        self.toggle_atom(AtomName::_NET_WM_STATE_ABOVE, level == WindowLevel::AlwaysOnTop);
-        self.toggle_atom(AtomName::_NET_WM_STATE_BELOW, level == WindowLevel::AlwaysOnBottom);
+        self.toggle_atom(
+            self.xconn.atoms()._NET_WM_STATE_ABOVE,
+            level == WindowLevel::AlwaysOnTop,
+        );
+        self.toggle_atom(
+            self.xconn.atoms()._NET_WM_STATE_BELOW,
+            level == WindowLevel::AlwaysOnBottom,
+        );
 
         let _ = self.xconn.xcb_connection().flush();
     }
@@ -216,7 +265,7 @@ impl GtkXWindow {
             .ok()
             .and_then(|cookie| cookie.reply().ok())
             .flatten()
-            .unwrap_or_else(WmHints::new);
+            .unwrap_or_default();
 
         hints.urgent = request_attention;
         let _ = hints.set(self.xconn.xcb_connection(), self.xid);
@@ -224,21 +273,26 @@ impl GtkXWindow {
         let _ = self.xconn.xcb_connection().flush();
     }
 
-    fn toggle_atom(&self, atom_name: AtomName, enabled: bool) {
-        let atoms = self.xconn.atoms();
-        let atom = atoms[atom_name];
+    fn toggle_atom(&self, atom: u32, enabled: bool) {
         self.set_netwm(enabled.into(), (atom, 0, 0, 0));
     }
 
     fn set_netwm(&self, operation: StateOperation, properties: (u32, u32, u32, u32)) {
         let atoms = self.xconn.atoms();
-        let state_atom = atoms[AtomName::_NET_WM_STATE];
+        let state_atom = atoms._NET_WM_STATE;
 
         let event = xproto::ClientMessageEvent {
             response_type: xproto::CLIENT_MESSAGE_EVENT,
             window: self.xid,
             format: 32,
-            data: [operation as u32, properties.0, properties.1, properties.2, properties.3].into(),
+            data: [
+                operation as u32,
+                properties.0,
+                properties.1,
+                properties.2,
+                properties.3,
+            ]
+            .into(),
             sequence: 0,
             type_: state_atom,
         };

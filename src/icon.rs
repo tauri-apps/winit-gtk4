@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use winit_core::icon::{Icon, RgbaIcon};

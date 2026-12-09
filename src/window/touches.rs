@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -81,16 +85,16 @@ fn touch_events(
     match event.event_type() {
         gtk4::gdk::EventType::TouchBegin => {
             touch_begin(event, window, touch_state).map(|events| events.to_vec())
-        },
+        }
         gtk4::gdk::EventType::TouchUpdate => {
             touch_update(event, window, touch_state).map(|event| vec![event])
-        },
+        }
         gtk4::gdk::EventType::TouchEnd => {
             touch_end(event, window, touch_state).map(|events| events.to_vec())
-        },
+        }
         gtk4::gdk::EventType::TouchCancel => {
             touch_cancel(event, window, touch_state).map(|event| vec![event])
-        },
+        }
         _ => None,
     }
 }
@@ -119,11 +123,19 @@ fn touch_begin(
         let scale_factor = window.state.lock().unwrap().scale_factor;
         LogicalPosition::new(x, y).to_physical(scale_factor)
     };
-    touch_state.active.insert(sequence.clone(), TouchPoint { finger_id, position });
+    touch_state.active.insert(
+        sequence.clone(),
+        TouchPoint {
+            finger_id,
+            position,
+        },
+    );
 
     let primary = touch_state.is_first_touch(&sequence);
     let device_id = event.device().and_then(|device| device_id(&device));
-    let force = event.axis(gtk4::gdk::AxisUse::Pressure).map(Force::Normalized);
+    let force = event
+        .axis(gtk4::gdk::AxisUse::Pressure)
+        .map(Force::Normalized);
 
     Some([
         WindowEvent::PointerEntered {
@@ -164,7 +176,9 @@ fn touch_update(
         position,
         source: PointerSource::Touch {
             finger_id: touch_point.finger_id,
-            force: event.axis(gtk4::gdk::AxisUse::Pressure).map(Force::Normalized),
+            force: event
+                .axis(gtk4::gdk::AxisUse::Pressure)
+                .map(Force::Normalized),
         },
     })
 }
@@ -186,7 +200,9 @@ fn touch_end(
     touch_state.reset_first_touch();
 
     let device_id = event.device().and_then(|device| device_id(&device));
-    let force = event.axis(gtk4::gdk::AxisUse::Pressure).map(Force::Normalized);
+    let force = event
+        .axis(gtk4::gdk::AxisUse::Pressure)
+        .map(Force::Normalized);
 
     Some([
         WindowEvent::PointerButton {
@@ -195,7 +211,10 @@ fn touch_end(
             is_macos_activation_click: false,
             state: ElementState::Released,
             position: touch_point.position,
-            button: ButtonSource::Touch { finger_id: touch_point.finger_id, force },
+            button: ButtonSource::Touch {
+                finger_id: touch_point.finger_id,
+                force,
+            },
         },
         WindowEvent::PointerLeft {
             device_id,

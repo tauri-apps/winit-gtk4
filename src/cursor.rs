@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use winit_core::cursor::{CursorImage, CustomCursorProvider, CustomCursorSource};
 use winit_core::error::CustomCursorError;
 

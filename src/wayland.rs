@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use dpi::LogicalPosition;
 use gdk4_wayland::prelude::WaylandSurfaceExtManual;
 use gtk4::prelude::*;
@@ -22,7 +26,9 @@ pub(crate) fn raw_display_handle(
         return Ok(None);
     };
 
-    let display = display.wl_display_raw().ok_or(rwh_06::HandleError::Unavailable)?;
+    let display = display
+        .wl_display_raw()
+        .ok_or(rwh_06::HandleError::Unavailable)?;
     Ok(Some(OwnedDisplayHandle::Wayland { display }))
 }
 
@@ -120,8 +126,9 @@ impl GtkWaylandCursorGrab {
         let (globals, queue) =
             registry_queue_init::<WaylandCursorGrabState>(&conn).map_err(|err| os_error!(err))?;
 
-        let pointer_constraints =
-            globals.bind(&queue.handle(), 1..=1, ()).map_err(|err| os_error!(err))?;
+        let pointer_constraints = globals
+            .bind(&queue.handle(), 1..=1, ())
+            .map_err(|err| os_error!(err))?;
 
         Ok(Some(Self {
             conn,
@@ -174,7 +181,11 @@ impl GtkWaylandCursorGrab {
             return Ok(());
         };
 
-        let Some(surface) = surface.clone().downcast::<gdk4_wayland::WaylandSurface>().ok() else {
+        let Some(surface) = surface
+            .clone()
+            .downcast::<gdk4_wayland::WaylandSurface>()
+            .ok()
+        else {
             return Err(NotSupportedError::new("Wayland surface is not available").into());
         };
         let Some(surface) = surface.wl_surface() else {
@@ -191,7 +202,7 @@ impl GtkWaylandCursorGrab {
                     &self.queue.handle(),
                     (),
                 ));
-            },
+            }
             CursorGrabMode::Locked => {
                 self.locked_pointer = Some(self.pointer_constraints.lock_pointer(
                     &surface,
@@ -201,7 +212,7 @@ impl GtkWaylandCursorGrab {
                     &self.queue.handle(),
                     (),
                 ));
-            },
+            }
             CursorGrabMode::None => (),
         }
 

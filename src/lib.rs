@@ -1,9 +1,25 @@
-//! Winit's GTK4 backend.
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
+//! A GTK4 external backend for winit.
+//!
+//! Create an [`EventLoop`] on the GTK main thread and pass it to
+//! `winit::event_loop::EventLoop::from_backend`. GTK/GDK selects Wayland or X11
+//! at runtime.
+//!
+//! ```no_run
+//! use winit_gtk4::{EventLoop, EventLoopAttributes};
+//!
+//! let backend = EventLoop::new(&EventLoopAttributes::default())?;
+//! let event_loop = winit::event_loop::EventLoop::from_backend(Box::new(backend));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 use winit_core::event_loop::ActiveEventLoop as CoreActiveEventLoop;
 use winit_core::window::{PlatformWindowAttributes, Window as CoreWindow};
 
-pub use self::event_loop::{ActiveEventLoop, EventLoop, PlatformSpecificEventLoopAttributes};
+pub use self::event_loop::{ActiveEventLoop, EventLoop, EventLoopAttributes};
 pub use self::window::Window;
 
 macro_rules! os_error {
@@ -34,24 +50,6 @@ impl ActiveEventLoopExtGtk4 for dyn CoreActiveEventLoop + '_ {
     }
 }
 
-/// Additional methods on [`EventLoop`] that are specific to GTK4.
-pub trait EventLoopExtGtk4 {
-    /// True if the [`EventLoop`] uses GTK4.
-    fn is_gtk4(&self) -> bool;
-}
-
-/// Additional methods when building event loop that are specific to GTK4.
-pub trait EventLoopBuilderExtGtk4 {
-    /// Force using GTK4.
-    fn with_gtk4(&mut self) -> &mut Self;
-
-    /// Whether to allow the event loop to be created off of the main thread.
-    fn with_any_thread(&mut self, any_thread: bool) -> &mut Self;
-
-    /// Set the GTK application ID.
-    fn with_application_id(&mut self, application_id: String) -> &mut Self;
-}
-
 /// Additional methods on [`Window`] that are specific to GTK4.
 ///
 /// [`Window`]: winit_core::window::Window
@@ -72,7 +70,7 @@ impl WindowExtGtk4 for dyn CoreWindow + '_ {
 /// Window attributes specific to GTK4.
 ///
 /// GTK application identity is configured on
-/// [`EventLoopBuilderExtGtk4::with_application_id`] because it is a process/application property,
+/// [`EventLoopAttributes::application_id`] because it is a process/application property,
 /// not a per-window setting.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WindowAttributesGtk4 {}

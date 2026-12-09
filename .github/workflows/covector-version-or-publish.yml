@@ -1,0 +1,59 @@
+# Copyright 2026 Tauri Programme within The Commons Conservancy
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
+
+name: covector version or publish
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: covector-release
+  cancel-in-progress: false
+
+jobs:
+  version-or-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    outputs:
+      change: ${{ steps.covector.outputs.change }}
+      commandRan: ${{ steps.covector.outputs.commandRan }}
+      successfulPublish: ${{ steps.covector.outputs.successfulPublish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Configure release commit identity
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Covector version or publish
+        uses: jbolda/covector/packages/action@covector-v0
+        id: covector
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.ORG_CRATES_IO_TOKEN }}
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          command: version-or-publish
+          createRelease: true
+          recognizeContributors: true
+      - name: Sync Cargo.lock
+        if: steps.covector.outputs.commandRan == 'version'
+        run: cargo tree --depth 0
+      - name: Create version-update pull request
+        if: steps.covector.outputs.commandRan == 'version'
+        uses: peter-evans/create-pull-request@v8.1.1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          title: Apply Version Updates From Current Changes
+          commit-message: apply version updates
+          labels: version updates
+          branch: release
+          body: ${{ steps.covector.outputs.change }}
+          sign-commits: true

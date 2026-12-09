@@ -1,3 +1,7 @@
+// Copyright 2026 Tauri Programme within The Commons Conservancy
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: MIT
+
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -35,7 +39,10 @@ pub(crate) fn gdk_monitor(handle: &CoreMonitorHandle) -> Option<gtk4::gdk::Monit
     let monitors = display.monitors();
 
     (0..monitors.n_items()).find_map(|index| {
-        let monitor = monitors.item(index)?.downcast::<gtk4::gdk::Monitor>().ok()?;
+        let monitor = monitors
+            .item(index)?
+            .downcast::<gtk4::gdk::Monitor>()
+            .ok()?;
         (native_monitor_id(&monitor) == Some(handle.native_id)).then_some(monitor)
     })
 }
@@ -44,7 +51,10 @@ fn monitors_for_display(display: &gtk4::gdk::Display) -> Vec<CoreMonitorHandle> 
     let monitors = display.monitors();
     (0..monitors.n_items())
         .filter_map(|index| {
-            let monitor = monitors.item(index)?.downcast::<gtk4::gdk::Monitor>().ok()?;
+            let monitor = monitors
+                .item(index)?
+                .downcast::<gtk4::gdk::Monitor>()
+                .ok()?;
             if !monitor.is_valid() {
                 return None;
             }
@@ -77,11 +87,21 @@ impl MonitorHandle {
         let connector = monitor.connector().map(|name| name.to_string());
         let manufacturer = monitor.manufacturer().map(|name| name.to_string());
         let model = monitor.model().map(|name| name.to_string());
-        let name = monitor_name(connector.as_deref(), manufacturer.as_deref(), model.as_deref());
+        let name = monitor_name(
+            connector.as_deref(),
+            manufacturer.as_deref(),
+            model.as_deref(),
+        );
 
         let native_id = native_monitor_id(monitor)?;
 
-        Some(Self { native_id, name, position, scale_factor, current_video_mode })
+        Some(Self {
+            native_id,
+            name,
+            position,
+            scale_factor,
+            current_video_mode,
+        })
     }
 }
 
@@ -117,7 +137,10 @@ impl MonitorHandleProvider for MonitorHandle {
 
 fn native_monitor_id(monitor: &gtk4::gdk::Monitor) -> Option<u64> {
     if let Ok(monitor) = monitor.clone().downcast::<gdk4_x11::X11Monitor>() {
-        return Some(monitor.output() as u64);
+        // XIDs use unsigned long, which is 32-bit on 32-bit targets.
+        #[allow(clippy::unnecessary_cast)]
+        let output = monitor.output() as u64;
+        return Some(output);
     }
 
     if let Ok(monitor) = monitor.clone().downcast::<gdk4_wayland::WaylandMonitor>() {
@@ -135,11 +158,11 @@ fn monitor_name(
     match (connector, manufacturer, model) {
         (Some(connector), Some(manufacturer), Some(model)) => {
             Some(format!("{manufacturer} {model} ({connector})"))
-        },
+        }
         (Some(connector), None, Some(model)) => Some(format!("{model} ({connector})")),
         (Some(connector), Some(manufacturer), None) => {
             Some(format!("{manufacturer} ({connector})"))
-        },
+        }
         (Some(connector), None, None) => Some(connector.to_owned()),
         (None, Some(manufacturer), Some(model)) => Some(format!("{manufacturer} {model}")),
         (None, None, Some(model)) => Some(model.to_owned()),
