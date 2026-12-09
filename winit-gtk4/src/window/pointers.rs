@@ -8,7 +8,8 @@ use gtk4::gdk::prelude::DeviceExt;
 use gtk4::prelude::*;
 use winit_core::event::{
     ButtonSource, DeviceId, ElementState, Force, MouseButton, MouseScrollDelta, PointerKind,
-    PointerSource, TabletToolData, TabletToolKind, TabletToolTilt, TouchPhase, WindowEvent,
+    PointerSource, ScrollSource, TabletToolData, TabletToolKind, TabletToolTilt, TouchPhase,
+    WindowEvent,
 };
 
 use super::UnownedWindow;
@@ -146,6 +147,7 @@ fn connect_scroll(
     let continuous_scroll = Rc::new(Cell::new(false));
     let emitted_continuous_scroll = Rc::new(Cell::new(false));
     let next_phase = Rc::new(Cell::new(TouchPhase::Moved));
+    let last_source = Rc::new(Cell::new(ScrollSource::Unknown));
 
     {
         let continuous_scroll = continuous_scroll.clone();
@@ -166,6 +168,7 @@ fn connect_scroll(
         let continuous_scroll = continuous_scroll.clone();
         let emitted_continuous_scroll = emitted_continuous_scroll.clone();
         let next_phase = next_phase.clone();
+        let last_source = last_source.clone();
         controller.connect_scroll(move |controller, dx, dy| {
             let Some(window) = window.upgrade() else {
                 return gtk4::glib::Propagation::Proceed;
@@ -180,8 +183,23 @@ fn connect_scroll(
                 TouchPhase::Moved
             };
 
+            let device_source = controller.current_event_device().map(|device| device.source());
+            let scroll_unit = controller.current_event().and_then(|event| {
+                event.downcast_ref::<gtk4::gdk::ScrollEvent>().map(|event| event.unit())
+            });
+            // Read the original event's unit: DISCRETE makes the controller's unit always Wheel.
+            // GDK does not expose momentum phases, so smooth scrolling alone cannot imply Momentum.
+            let source = if device_source == Some(InputSource::Touchpad) {
+                ScrollSource::Finger
+            } else if scroll_unit == Some(gtk4::gdk::ScrollUnit::Wheel) {
+                ScrollSource::Wheel
+            } else {
+                ScrollSource::Unknown
+            };
+            last_source.set(source);
+
             let event = WindowEvent::MouseWheel {
-                source: winit_core::event::ScrollSource::Unknown,
+                source,
                 device_id: controller.current_event_device().and_then(|device| device_id(&device)),
                 delta: MouseScrollDelta::LineDelta(dx as f32, dy as f32),
                 phase,
@@ -205,7 +223,7 @@ fn connect_scroll(
 
             if continuous_scroll.replace(false) && emitted_continuous_scroll.replace(false) {
                 let event = WindowEvent::MouseWheel {
-                    source: winit_core::event::ScrollSource::Unknown,
+                    source: last_source.get(),
                     device_id: controller
                         .current_event_device()
                         .and_then(|device| device_id(&device)),
