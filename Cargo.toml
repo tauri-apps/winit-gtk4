@@ -4,7 +4,7 @@
 
 [package]
 name = "winit-gtk4"
-version = "0.0.0"
+version = "0.1.0"
 description = "A GTK4 external backend for winit"
 edition = "2024"
 rust-version = "1.92"
