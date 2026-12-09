@@ -9,7 +9,7 @@ use dpi::{LogicalSize, PhysicalInsets, PhysicalPosition, PhysicalSize, Position,
 use gtk4::gdk::prelude::{DeviceExt, DisplayExt, SeatExt, SurfaceExt, ToplevelExt};
 use gtk4::prelude::*;
 use winit_core::cursor::{Cursor, CursorIcon};
-use winit_core::error::{NotSupportedError, RequestError};
+use winit_core::error::{CreateWindowError, NotSupportedError, RequestError, TransferError};
 use winit_core::event::WindowEvent;
 use winit_core::event_loop::DragIcon;
 use winit_core::icon::Icon;
@@ -164,7 +164,7 @@ impl Window {
     pub(crate) fn new(
         event_loop: &ActiveEventLoop,
         attributes: WindowAttributes,
-    ) -> Result<Self, RequestError> {
+    ) -> Result<Self, CreateWindowError> {
         Ok(Self(UnownedWindow::new(event_loop, attributes)?))
     }
 
@@ -177,15 +177,18 @@ impl UnownedWindow {
     fn new(
         event_loop: &ActiveEventLoop,
         mut attributes: WindowAttributes,
-    ) -> Result<Arc<Self>, RequestError> {
+    ) -> Result<Arc<Self>, CreateWindowError> {
         let _gtk4_attributes = attributes
             .platform
             .take()
             .and_then(|attrs| attrs.cast::<crate::WindowAttributesGtk4>().ok())
             .unwrap_or_default();
 
+        if attributes.window_type == WindowType::Dialog {
+            return Err(CreateWindowError::DialogNotSupported);
+        }
         if attributes.window_type == WindowType::Popup {
-            return Err(NotSupportedError::new("popup windows are not supported by GTK4").into());
+            return Err(CreateWindowError::PopupNotSupported);
         }
 
         // Clone the app out of `SharedState` before `present()`, which can
@@ -913,7 +916,7 @@ impl UnownedWindow {
         content: &impl IsA<gtk4::gdk::ContentProvider>,
         actions: gtk4::gdk::DragAction,
         icon: Option<DragIcon>,
-    ) -> Result<gtk4::gdk::Drag, RequestError> {
+    ) -> Result<gtk4::gdk::Drag, TransferError> {
         let Some(surface) = self.gtk_window.surface() else {
             return Err(NotSupportedError::new("drag-and-drop requires a GDK surface").into());
         };
@@ -932,7 +935,7 @@ impl UnownedWindow {
         };
 
         let drag = gtk4::gdk::Drag::begin(&surface, &device, content, actions, press.x, press.y)
-            .ok_or(RequestError::Ignored)?;
+            .ok_or_else(|| NotSupportedError::new("GDK could not initiate drag"))?;
 
         if let Some(icon) = icon {
             if let Some(texture) = icon.icon.texture() {

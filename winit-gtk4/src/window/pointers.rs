@@ -181,6 +181,7 @@ fn connect_scroll(
             };
 
             let event = WindowEvent::MouseWheel {
+                source: winit_core::event::ScrollSource::Unknown,
                 device_id: controller.current_event_device().and_then(|device| device_id(&device)),
                 delta: MouseScrollDelta::LineDelta(dx as f32, dy as f32),
                 phase,
@@ -204,6 +205,7 @@ fn connect_scroll(
 
             if continuous_scroll.replace(false) && emitted_continuous_scroll.replace(false) {
                 let event = WindowEvent::MouseWheel {
+                    source: winit_core::event::ScrollSource::Unknown,
                     device_id: controller
                         .current_event_device()
                         .and_then(|device| device_id(&device)),

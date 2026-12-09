@@ -15,13 +15,19 @@ use winit_core::cursor::{CustomCursor as CoreCustomCursor, CustomCursorSource};
 use winit_core::data_transfer::{
     DataTransfer, DataTransferId, DataTransferSend, TransferType, TypedData,
 };
-use winit_core::error::{EventLoopError, NotSupportedError, RequestError};
+use winit_core::error::{
+    CreateWindowError, CustomCursorError, EventLoopError, FetchError, NotSupportedError,
+    TransferError, UnknownTransfer,
+};
 use winit_core::event::{StartCause, SurfaceSizeWriter, WindowEvent};
-use winit_core::event_loop::pump_events::PumpStatus;
+use winit_core::event_loop::never_return::EventLoopExtNeverReturn;
+use winit_core::event_loop::pump_events::{EventLoopExtPumpEvents, PumpStatus};
+use winit_core::event_loop::register::EventLoopExtRegister;
+use winit_core::event_loop::run_on_demand::EventLoopExtRunOnDemand;
 use winit_core::event_loop::{
     ActiveEventLoop as CoreActiveEventLoop, AsyncRequestSerial, ControlFlow, DeviceEvents,
-    DndAction, DragIcon, EventLoopProxy as CoreEventLoopProxy, EventLoopProxyProvider,
-    OwnedDisplayHandle as CoreOwnedDisplayHandle,
+    DndAction, DragIcon, EventLoopProvider, EventLoopProxy as CoreEventLoopProxy,
+    EventLoopProxyProvider, OwnedDisplayHandle as CoreOwnedDisplayHandle,
 };
 use winit_core::monitor::MonitorHandle;
 use winit_core::window::{Theme, Window as CoreWindow, WindowAttributes, WindowId};
@@ -525,14 +531,14 @@ impl CoreActiveEventLoop for ActiveEventLoop {
     fn create_window(
         &self,
         window_attributes: WindowAttributes,
-    ) -> Result<Box<dyn CoreWindow>, RequestError> {
+    ) -> Result<Box<dyn CoreWindow>, CreateWindowError> {
         Ok(Box::new(Window::new(self, window_attributes)?))
     }
 
     fn create_custom_cursor(
         &self,
         custom_cursor: CustomCursorSource,
-    ) -> Result<CoreCustomCursor, RequestError> {
+    ) -> Result<CoreCustomCursor, CustomCursorError> {
         Ok(CoreCustomCursor(Arc::new(GtkCustomCursor::new(custom_cursor)?)))
     }
 
@@ -581,15 +587,15 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         &self,
         id: DataTransferId,
         type_: &dyn TransferType,
-    ) -> Result<AsyncRequestSerial, RequestError> {
+    ) -> Result<AsyncRequestSerial, FetchError> {
         let transfer = {
             let shared = self.shared.borrow();
             let Some(current_drag) = shared.dnd.receive_drag() else {
-                return Err(RequestError::Ignored);
+                return Err(UnknownTransfer(id).into());
             };
 
             if current_drag.transfer_id() != id {
-                return Err(RequestError::Ignored);
+                return Err(UnknownTransfer(id).into());
             }
 
             current_drag.clone()
@@ -598,7 +604,7 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         let typed_data = transfer
             .typed_data(type_)
             .map(|data| Arc::new(data) as Arc<dyn TypedData>)
-            .ok_or(RequestError::Ignored)?;
+            .ok_or(FetchError::TransferType)?;
 
         let serial = AsyncRequestSerial::get();
 
@@ -609,15 +615,15 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         Ok(serial)
     }
 
-    fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, RequestError> {
+    fn data_transfer(&self, id: DataTransferId) -> Result<Box<dyn DataTransfer>, UnknownTransfer> {
         let transfer = {
             let shared = self.shared.borrow();
             let Some(current_drag) = shared.dnd.receive_drag() else {
-                return Err(RequestError::Ignored);
+                return Err(UnknownTransfer(id));
             };
 
             if current_drag.transfer_id() != id {
-                return Err(RequestError::Ignored);
+                return Err(UnknownTransfer(id));
             }
 
             current_drag.clone()
@@ -630,14 +636,14 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         &self,
         id: DataTransferId,
         actions: &[DndAction],
-    ) -> Result<(), RequestError> {
+    ) -> Result<(), UnknownTransfer> {
         let mut shared = self.shared.borrow_mut();
         let Some(current_drag) = shared.dnd.receive_drag_mut() else {
-            return Err(os_error!(UnknownDataTransfer(id)).into());
+            return Err(UnknownTransfer(id));
         };
 
         if current_drag.transfer_id() != id {
-            return Err(os_error!(UnknownDataTransfer(id)).into());
+            return Err(UnknownTransfer(id));
         }
 
         current_drag.set_actions(actions);
@@ -651,7 +657,7 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         send_data: Box<dyn DataTransferSend>,
         actions: &[DndAction],
         icon: Option<DragIcon>,
-    ) -> Result<DataTransferId, RequestError> {
+    ) -> Result<DataTransferId, TransferError> {
         let gdk_actions = crate::dnd::dnd_actions_to_gdk(actions);
         if gdk_actions.is_empty() {
             let e = NotSupportedError::new("start_drag called with no GTK-supported DnD actions");
@@ -681,19 +687,6 @@ impl CoreActiveEventLoop for ActiveEventLoop {
         Ok(id)
     }
 }
-
-/// An operation was attempted on a data transfer ID, but that ID was invalid.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub struct UnknownDataTransfer(pub DataTransferId);
-
-impl fmt::Display for UnknownDataTransfer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let id = self.0.into_raw();
-        write!(f, "Unknown data transfer with ID {id}")
-    }
-}
-
-impl std::error::Error for UnknownDataTransfer {}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum OwnedDisplayHandle {
@@ -750,5 +743,88 @@ fn min_timeout(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
         (None, None) => None,
         (None, Some(duration)) | (Some(duration), None) => Some(duration),
         (Some(a), Some(b)) => Some(a.min(b)),
+    }
+}
+
+impl EventLoopProvider for EventLoop {
+    fn run_app(
+        mut self: Box<Self>,
+        mut app: Box<dyn ApplicationHandler>,
+    ) -> Result<(), EventLoopError> {
+        let result = self.run_app_on_demand(&mut *app);
+        // SAFETY: ensure that the state is dropped before the exit from the event loop.
+        drop(app);
+        result
+    }
+
+    #[inline(always)]
+    fn pump_events_ext(&mut self) -> Option<&mut dyn EventLoopExtPumpEvents> {
+        Some(self)
+    }
+
+    #[inline(always)]
+    fn run_on_demand_ext(&mut self) -> Option<&mut dyn EventLoopExtRunOnDemand> {
+        Some(self)
+    }
+
+    fn into_register(
+        self: Box<Self>,
+    ) -> Result<Box<dyn EventLoopExtRegister>, Box<dyn EventLoopProvider>> {
+        // Winit callbacks are dispatched by our explicit pump loop. Registering with an
+        // externally driven GLib loop would require a separate callback dispatch mechanism.
+        Err(self)
+    }
+
+    fn into_never_return(
+        self: Box<Self>,
+    ) -> Result<Box<dyn EventLoopExtNeverReturn>, Box<dyn EventLoopProvider>> {
+        // GTK's run loop returns on exit, so expose run_app and run-on-demand instead.
+        // Supporting this extension would require terminating the process after the loop exits.
+        Err(self)
+    }
+
+    fn create_proxy(&self) -> CoreEventLoopProxy {
+        self.window_target().create_proxy()
+    }
+
+    fn owned_display_handle(&self) -> CoreOwnedDisplayHandle {
+        self.window_target().owned_display_handle()
+    }
+
+    fn rwh_06_handle(&self) -> &dyn rwh_06::HasDisplayHandle {
+        self.window_target().rwh_06_handle()
+    }
+
+    fn listen_device_events(&self, allowed: DeviceEvents) {
+        self.window_target().listen_device_events(allowed);
+    }
+
+    fn set_control_flow(&self, control_flow: ControlFlow) {
+        self.window_target().set_control_flow(control_flow);
+    }
+
+    fn create_custom_cursor(
+        &self,
+        custom_cursor: CustomCursorSource,
+    ) -> Result<CoreCustomCursor, CustomCursorError> {
+        self.window_target().create_custom_cursor(custom_cursor)
+    }
+}
+
+impl EventLoopExtPumpEvents for EventLoop {
+    fn pump_app_events(
+        &mut self,
+        timeout: Option<Duration>,
+        app: &mut dyn ApplicationHandler,
+    ) -> PumpStatus {
+        EventLoop::pump_app_events(self, timeout, app)
+    }
+}
+impl EventLoopExtRunOnDemand for EventLoop {
+    fn run_app_on_demand(
+        &mut self,
+        app: &mut dyn ApplicationHandler,
+    ) -> Result<(), EventLoopError> {
+        EventLoop::run_app_on_demand(self, app)
     }
 }

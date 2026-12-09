@@ -488,10 +488,7 @@ pub(crate) struct TypedFileData {
 
 impl TypedFileData {
     fn uris(&self) -> io::Result<Vec<String>> {
-        match SendData::from_file_paths(self.paths.iter()) {
-            Some(SendData::Uris(uris)) => Ok(uris),
-            _ => Err(io::ErrorKind::InvalidData.into()),
-        }
+        Ok(self.paths.iter().map(|path| gio::File::for_path(path).uri().to_string()).collect())
     }
 
     fn uri_list_string(&self) -> io::Result<String> {
@@ -512,10 +509,6 @@ impl TypedData for TypedFileData {
 
     fn try_as_uris(&self) -> io::Result<Vec<String>> {
         self.uris()
-    }
-
-    fn try_as_file_paths(&self) -> io::Result<Vec<PathBuf>> {
-        Ok(self.paths.to_vec())
     }
 
     fn try_as_string(&self) -> io::Result<String> {

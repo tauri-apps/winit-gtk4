@@ -1,5 +1,5 @@
 use winit_core::cursor::{CursorImage, CustomCursorProvider, CustomCursorSource};
-use winit_core::error::{NotSupportedError, RequestError};
+use winit_core::error::CustomCursorError;
 
 thread_local! {
     static INVISIBLE_CURSOR: gtk4::gdk::Cursor = create_invisible_cursor();
@@ -14,10 +14,10 @@ unsafe impl Send for GtkCustomCursor {}
 unsafe impl Sync for GtkCustomCursor {}
 
 impl GtkCustomCursor {
-    pub(crate) fn new(source: CustomCursorSource) -> Result<Self, RequestError> {
+    pub(crate) fn new(source: CustomCursorSource) -> Result<Self, CustomCursorError> {
         let image = match source {
             CustomCursorSource::Image(image) => image,
-            _ => return Err(NotSupportedError::new("unsupported cursor kind").into()),
+            _ => return Err(CustomCursorError::UnsupportedSource),
         };
 
         let texture = texture_from_image(&image);
