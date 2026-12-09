@@ -6,7 +6,7 @@ name: test
 
 on:
   push:
-    branches: [master]
+    branches: [dev]
   pull_request:
 
 env:

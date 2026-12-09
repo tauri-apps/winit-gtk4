@@ -6,7 +6,7 @@ name: clippy & fmt
 
 on:
   push:
-    branches: [master]
+    branches: [dev]
   pull_request:
 
 concurrency:

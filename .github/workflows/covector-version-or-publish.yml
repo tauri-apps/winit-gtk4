@@ -6,7 +6,7 @@ name: covector version or publish
 
 on:
   push:
-    branches: [master]
+    branches: [dev]
 
 permissions:
   contents: write
