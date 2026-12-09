@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "winit-gtk4"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "dpi",
  "gdk4-wayland",
